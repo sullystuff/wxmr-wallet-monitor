@@ -96,7 +96,12 @@ function status(r) {
     else if (r.status === 'Confirming') text = count + ' / 10 conf.'
     else text += ' · ' + count + ' conf.'
   }
-  const hint = r.confirmations != null ? r.confirmations + ' Monero confirmations' : r.status
+  const hint =
+    r.txid && !r.checked
+      ? 'TXID published, awaiting explorer verification'
+      : r.confirmations != null
+        ? r.confirmations + ' Monero confirmations'
+        : r.status
   return `<span title="${hint}" class="status ${pending(r) ? 'pending' : ''}">${icon(pending(r) ? 'clock-3' : 'circle-check')}${text}</span>`
 }
 function history() {
@@ -218,7 +223,11 @@ function details(key) {
       field('Status', status(r)) +
       field(r.id ? 'Observed in heartbeat' : 'Solana event', fullDate(r.time)) +
       (r.confirmations != null ? field('Monero confirmations', num(r.confirmations)) : '') +
-      (r.checked ? field('TXID checked', fullDate(r.checked)) : '') +
+      (r.checked
+        ? field('TXID checked', fullDate(r.checked))
+        : r.txid
+          ? field('Explorer', 'Awaiting verification')
+          : '') +
       (r.block ? field('Monero block', num(r.block)) : '') +
       (r.txid ? field('Monero TXID', idLink(r.txid, xmrTx(r.txid))) : '') +
       (r.id ? field('Public deposit ID', idLink(r.id)) : '') +

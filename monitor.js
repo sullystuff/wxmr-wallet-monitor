@@ -67,7 +67,12 @@ export function activity({ transactions, proofs, height, beat }) {
     }
     row.txid = done.txid
     const proof = proofs[row.txid]
-    if (!proof) continue
+    if (!proof) {
+      // Start the counter on publication. Only explorer observations have a checked timestamp.
+      row.status = 'Confirming'
+      row.confirmations = 0
+      continue
+    }
     row.checked = proof.checked
     row.block = proof.block
     // Require the explorer to see the transaction at depth 10 before marking it confirmed.
@@ -251,7 +256,7 @@ export function start(onUpdate) {
     setTimeout(() => loop(name, fn, interval), typeof interval === 'function' ? interval() : interval)
   }
   loop('Heartbeat', readBeat, 20000)
-  loop('Solana', history, () => (state.queue && !errors.has('Solana') ? 1500 : 10000))
+  loop('Solana', history, () => (errors.has('Solana') ? 10000 : state.queue ? 1500 : 3000))
   loop('Monero', network, 30000)
   loop('Transaction lookup', checkTransactions, 8000)
 }

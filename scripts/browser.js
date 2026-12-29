@@ -45,11 +45,25 @@ try {
   // Keep the real server event stream, substituting deterministic wallet observations.
   const snapshot = await page.evaluate(async () => (await fetch('/api/wallet')).json())
   const withdrawal = snapshot.rows.find((row) => row.type === 'withdraw')
-  snapshot.rows = [{ ...withdrawal, status: 'Confirming', confirmations: 9 }]
+  snapshot.rows = [
+    {
+      ...withdrawal,
+      status: 'Unconfirmed',
+      txid: undefined,
+      checked: undefined,
+      block: undefined,
+      confirmations: undefined,
+    },
+  ]
   await page.route('**/api/wallet', (route) => route.fulfill({ json: snapshot }))
   await page.reload()
   const status = page.locator('tbody .status')
-  await status.filter({ hasText: '9 / 10 conf.' }).waitFor()
+  await status.filter({ hasText: 'Unconfirmed' }).waitFor()
+  Object.assign(snapshot.rows[0], { txid: 'ab'.repeat(32), status: 'Confirming', confirmations: 0 })
+  await status.filter({ hasText: '0 / 10 conf.' }).waitFor({ timeout: 25000 })
+  assert.match(await status.getAttribute('title'), /awaiting explorer verification/)
+  Object.assign(snapshot.rows[0], { checked: Math.floor(Date.now() / 1000), confirmations: 9 })
+  await status.filter({ hasText: '9 / 10 conf.' }).waitFor({ timeout: 25000 })
   snapshot.rows[0].status = 'Confirmed'
   snapshot.rows[0].confirmations = 12
   snapshot.beat.balanceAtomic = '12345000000000000'

@@ -65,13 +65,17 @@ test('a single request progresses through missing TXID, unknown inclusion, mempo
   }
   assert.equal(row().status, 'Unconfirmed')
   assert.equal(row().txid, undefined)
+  assert.equal(row().confirmations, undefined)
   state.transactions.b = { signature: 'b', slot: 2, events: [result] }
-  assert.equal(row().status, 'Unconfirmed')
+  assert.equal(row().status, 'Confirming')
+  assert.equal(row().confirmations, 0)
+  assert.equal(row().checked, undefined)
   assert.equal(row().signature, 'a')
   assert.equal(row().txid, id)
   assert.throws(() => inclusion(id, { tx_hash: 'other', block_height: 1, current_height: 30 }))
   state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 0, current_height: 30 })
   assert.equal(row().confirmations, 0)
+  assert.ok(row().checked)
   state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 20, current_height: 29 })
   assert.equal(row().status, 'Confirming')
   assert.equal(row().confirmations, 9)
