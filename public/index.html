@@ -1,69 +1,126 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>wXMR · Backend Wallet</title>
-<link rel="icon" href="/monero.svg">
-<link rel="stylesheet" href="/style.css">
-<script type="module" src="/landscape.js"></script>
-<script type="module" src="/app.js"></script>
-</head>
-<body>
-<header><div class="wrap bar">
-  <a class="brand" href="https://wxmr.io" target="_blank" rel="noopener"><img width="35" height="35" src="/monero.svg" alt="">wXMR</a>
-  <span class="divider"></span><h1>Backend Wallet</h1>
-  <span class="badge"><i data-icon="shield-check"></i>Watch-only</span>
-  <div class="spacer"></div>
-  <button id="connection" class="quiet"><b class="dot"></b><span>Connecting</span></button>
-  <span class="divider"></span>
-  <button id="refresh" title="Refresh view" aria-label="Refresh view"><i data-icon="refresh-cw"></i></button>
-  <button id="settings" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
-</div></header>
-<main class="wrap">
-  <div id="warning" hidden role="status"></div>
-  <section class="hero">
-    <canvas width="540" height="150" aria-hidden="true"></canvas>
-    <div class="overview">
-      <div class="caption">Total balance <button id="hide" title="Hide balance" aria-label="Hide balance"></button></div>
-      <div class="amount"><strong id="balance">—</strong> <span>XMR</span></div>
-      <div class="breakdown">
-        <div><div class="caption"><i data-icon="lock-keyhole-open"></i>Unlocked</div><strong id="unlocked">—</strong> <small>XMR</small></div>
-        <div><div class="caption"><i data-icon="lock-keyhole"></i>Locked</div><strong id="locked">—</strong> <small>XMR</small></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>wXMR · Backend Wallet</title>
+    <link rel="icon" href="/monero.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/landscape.js"></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="https://wxmr.io" target="_blank" rel="noopener"
+          ><img width="35" height="35" src="/monero.svg" alt="" />wXMR</a
+        >
+        <span class="divider"></span>
+        <h1>Backend Wallet</h1>
+        <span class="badge"><i data-icon="shield-check"></i>Watch-only</span>
+        <div class="spacer"></div>
+        <button id="connection" class="quiet"><b class="dot"></b><span>Connecting</span></button>
+        <span class="divider"></span>
+        <button id="refresh" title="Refresh view" aria-label="Refresh view">
+          <i data-icon="refresh-cw"></i>
+        </button>
+        <button id="settings" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
       </div>
-    </div>
-  </section>
-  <section class="panel">
-    <div class="toolbar">
-      <nav aria-label="Wallet views">
-        <button data-tab="history" aria-pressed="true"><i data-icon="history"></i>History</button>
-        <button data-tab="pending" aria-pressed="false"><i data-icon="clock-3"></i>Pending <span id="count">0</span></button>
-        <button data-tab="heartbeat" aria-pressed="false"><i data-icon="activity"></i>Heartbeat</button>
-      </nav>
-      <div id="tools">
-        <label class="search"><i data-icon="search"></i><input placeholder="Search transactions" type="search" aria-label="Search transactions" id="search"></label>
-        <label class="filter"><i data-icon="sliders-horizontal"></i><span id="direction">All types</span><i data-icon="chevron-down"></i><select id="filter" aria-label="Transaction type"><option value="">All types</option><option>Incoming</option><option>Outgoing</option></select></label>
-        <button class="box" id="export" aria-label="Export CSV" title="Export CSV"><i data-icon="download"></i></button>
+    </header>
+    <main class="wrap">
+      <div id="warning" hidden role="status"></div>
+      <section class="hero">
+        <canvas width="540" height="150" aria-hidden="true"></canvas>
+        <div class="overview">
+          <div class="caption">
+            Total balance <button id="hide" title="Hide balance" aria-label="Hide balance"></button>
+          </div>
+          <div class="amount"><strong id="balance">—</strong> <span>XMR</span></div>
+          <div class="breakdown">
+            <div>
+              <div class="caption"><i data-icon="lock-keyhole-open"></i>Unlocked</div>
+              <strong id="unlocked">—</strong> <small>XMR</small>
+            </div>
+            <div>
+              <div class="caption"><i data-icon="lock-keyhole"></i>Locked</div>
+              <strong id="locked">—</strong> <small>XMR</small>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="toolbar">
+          <nav aria-label="Wallet views">
+            <button data-tab="history" aria-pressed="true"><i data-icon="history"></i>History</button>
+            <button data-tab="pending" aria-pressed="false">
+              <i data-icon="clock-3"></i>Pending <span id="count">0</span>
+            </button>
+            <button data-tab="heartbeat" aria-pressed="false"><i data-icon="activity"></i>Heartbeat</button>
+          </nav>
+          <div id="tools">
+            <label class="search"
+              ><i data-icon="search"></i
+              ><input
+                placeholder="Search transactions"
+                type="search"
+                aria-label="Search transactions"
+                id="search"
+            /></label>
+            <label class="filter"
+              ><i data-icon="sliders-horizontal"></i><span id="direction">All types</span
+              ><i data-icon="chevron-down"></i
+              ><select id="filter" aria-label="Transaction type">
+                <option value="">All types</option>
+                <option>Incoming</option>
+                <option>Outgoing</option>
+              </select></label
+            >
+            <button class="box" id="export" aria-label="Export CSV" title="Export CSV">
+              <i data-icon="download"></i>
+            </button>
+          </div>
+        </div>
+        <div id="history">
+          <table>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>
+                  <button id="sort">Date &amp; time <i data-icon="arrow-down"></i></button>
+                </th>
+                <th>Transaction ID</th>
+                <th>Amount (XMR)</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <div id="summary"></div>
+        </div>
+        <div id="heartbeat" hidden></div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap bar">
+        <span
+          ><svg width="15" height="14" viewBox="0 0 15 13" aria-hidden="true">
+            <path d="M3 0H15L12 3H0Z" fill="#51dab4" />
+            <path d="M0 5H12L15 8H3Z" fill="#7993ed" />
+            <path d="M3 10H15L12 13H0Z" fill="#aa73fa" /></svg
+          >Solana <b id="sol">—</b></span
+        >
+        <span><img src="/monero.svg" width="15" alt="" />Monero <b id="xmr">—</b></span>
+        <div class="spacer"></div>
+        <button id="pulse"><i data-icon="activity"></i><span id="last">Waiting for heartbeat</span></button>
       </div>
-    </div>
-    <div id="history">
-      <table><thead><tr>
-        <th>Type</th>
-        <th><button id="sort">Date &amp; time <i data-icon="arrow-down"></i></button></th>
-        <th>Transaction ID</th>
-        <th>Amount (XMR)</th>
-        <th>Status</th><th></th>
-      </tr></thead><tbody></tbody></table>
-      <div id="summary"></div>
-    </div>
-    <div id="heartbeat" hidden></div>
-  </section>
-</main>
-<footer><div class="wrap bar">
-  <span><svg width="15" height="14" viewBox="0 0 15 13" aria-hidden="true"><path d="M3 0H15L12 3H0Z" fill="#51dab4"/><path d="M0 5H12L15 8H3Z" fill="#7993ed"/><path d="M3 10H15L12 13H0Z" fill="#aa73fa"/></svg>Solana <b id="sol">—</b></span>
-  <span><img src="/monero.svg" width="15" alt="">Monero <b id="xmr">—</b></span>
-  <div class="spacer"></div><button id="pulse"><i data-icon="activity"></i><span id="last">Waiting for heartbeat</span></button>
-</div></footer>
-<dialog><div class="bar"><h2></h2><button id="close" aria-label="Close"><i data-icon="x"></i></button></div><div id="detail"></div></dialog>
-<div id="toast" hidden role="status"></div>
-</body></html>
+    </footer>
+    <dialog>
+      <div class="bar">
+        <h2></h2>
+        <button id="close" aria-label="Close"><i data-icon="x"></i></button>
+      </div>
+      <div id="detail"></div>
+    </dialog>
+  </body>
+</html>
