@@ -34,6 +34,15 @@ async function explorer(path) {
   if (!res.ok || json.status !== 'success') throw Error('Explorer unavailable')
   return json.data
 }
+// A mempool response (block zero) cannot become confirmed from height alone.
+function mined(proof) {
+  return proof.block > 0 && proof.height > proof.block
+}
+export function needsLookup(proof, height) {
+  if (!proof) return true
+  if (mined(proof)) return false
+  return now() - proof.checked >= 50 || height > proof.height
+}
 export function activity({ transactions, proofs, height, beat }) {
   const rows = [],
     outcomes = new Map()
@@ -75,9 +84,7 @@ export function activity({ transactions, proofs, height, beat }) {
     }
     row.checked = proof.checked
     row.block = proof.block
-    // Require the explorer to see the transaction at depth 10 before marking it confirmed.
-    const depth = proof.block ? Math.max(0, proof.height - proof.block) : 0
-    row.confirmations = depth >= 10 && height ? Math.max(0, height - proof.block) : depth
+    row.confirmations = mined(proof) ? Math.max(0, (height ?? proof.height) - proof.block) : 0
     row.status = row.confirmations >= 10 ? 'Confirmed' : 'Confirming'
   }
   for (const d of beat?.deposits ?? []) {
@@ -219,18 +226,12 @@ async function checkTransactions() {
   let count = 0
   for (const id of ids) {
     if (failedLookups.get(id) > now()) continue
-    const old = state.proofs[id]
-    if (
-      old &&
-      ((now() - old.checked < 50 && old.height >= state.height) ||
-        (old.block && old.height - old.block >= 10))
-    )
-      continue
+    if (!needsLookup(state.proofs[id], state.height)) continue
     try {
       const data = await explorer('transaction/' + id)
       state.proofs[id] = inclusion(id, data)
       failedLookups.delete(id)
-      if (state.height < data.current_height) state.height = data.current_height
+      if (!state.height || state.height < data.current_height) state.height = data.current_height
       save()
     } catch {
       failedLookups.set(id, now() + 30)

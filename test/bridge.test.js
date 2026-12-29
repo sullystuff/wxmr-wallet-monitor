@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { decodeEvent, decodeLogs, heartbeat, PROGRAM_ID } from '../bridge.js'
-import { activity, inclusion } from '../monitor.js'
+import { activity, inclusion, needsLookup } from '../monitor.js'
 
 const digest = (x) => createHash('sha256').update(x).digest()
 const tag = (x) => digest(x).subarray(0, 8)
@@ -76,11 +76,20 @@ test('a single request progresses through missing TXID, unknown inclusion, mempo
   state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 0, current_height: 30 })
   assert.equal(row().confirmations, 0)
   assert.ok(row().checked)
-  state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 20, current_height: 29 })
+  state.height = 31
+  assert.equal(row().confirmations, 0)
+  assert.equal(needsLookup(state.proofs[id], state.height), true)
+  state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 30, current_height: 31 })
+  assert.equal(row().confirmations, 1)
   assert.equal(row().status, 'Confirming')
-  assert.equal(row().confirmations, 9)
-  state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 20, current_height: 30 })
-  assert.equal(row().status, 'Confirmed')
+  // A cached inclusion remains sufficient through the confirmation threshold.
+  state.proofs[id].checked = 1
+  for (const depth of [1, 2, 9, 10, 15]) {
+    state.height = 30 + depth
+    assert.equal(needsLookup(state.proofs[id], state.height), false)
+    assert.equal(row().confirmations, depth)
+    assert.equal(row().status, depth >= 10 ? 'Confirmed' : 'Confirming')
+  }
   state.transactions.b.events = [{ ...result, owner: 'other' }]
   assert.equal(row().txid, undefined)
   state.transactions.b.events = [{ ...event, type: 'refund' }]
