@@ -16,7 +16,6 @@ const save = () => localStorage.setItem('display', JSON.stringify(prefs))
 const now = () => Math.floor(Date.now() / 1000)
 const pending = (r) => !['Reverted', 'Confirmed', 'Minted'].includes(r.status)
 const direction = (r) => (r.type === 'withdraw' ? 'Outgoing' : 'Incoming')
-const identifier = (r) => r.txid || r.signature || r.id
 const rowKey = (r) => r.id || r.signature + '-' + r.index
 const solTx = (id) => 'https://solscan.io/tx/' + id
 const solAddr = (id) => 'https://solscan.io/account/' + id
@@ -47,10 +46,18 @@ function date(time, seconds = false) {
 const fullDate = (t) => date(t, true).join(' ') + (prefs.utc ? ' UTC' : ' local')
 const age = (t) => (now() - t < 60 ? 'just now' : Math.floor((now() - t) / 60) + 'm ago')
 const field = (label, value) => `<div class="field"><span>${label}</span><span>${value}</span></div>`
-function idLink(id, url, short = false) {
-  const text = short ? id.slice(0, 8) + '…' + id.slice(-7) : id
+function idLink(id, url, short = false, label = 'ID') {
+  const text = short
+    ? id.slice(0, 4) +
+      '<span>' +
+      id.slice(4, 8) +
+      '</span>…<span>' +
+      id.slice(-7, -4) +
+      '</span>' +
+      id.slice(-4)
+    : id
   return `<span class="tx">${url ? `<a href="${url}" rel="noopener noreferrer" target="_blank" title="${id}">${text}</a>` : text}
-    <button class="copy" title="Copy ID" aria-label="Copy ID" data-copy="${id}">${icon('copy')}</button></span>`
+    <button class="copy" title="Copy ${label}" aria-label="Copy ${label}" data-copy="${id}">${icon('copy')}</button></span>`
 }
 function balances() {
   $('#hide').innerHTML = icon(prefs.hidden ? 'eye-off' : 'eye')
@@ -115,12 +122,10 @@ function history() {
       const out = r.type === 'withdraw',
         [day, hour] = date(r.time)
       const key = rowKey(r)
-      const id = identifier(r)
-      const url = r.txid ? xmrTx(id) : r.signature ? solTx(id) : null
       return `<tr data-row="${key}" class="${out ? 'out' : 'in'}">
-      <td><span class="type">${icon(out ? 'arrow-up-right' : 'arrow-down-left')}${direction(r)}</span></td>
+      <td><span class="type" title="${direction(r)}">${icon(out ? 'arrow-up-right' : 'arrow-down-left')}${direction(r)}</span></td>
       <td title="${r.id ? 'Heartbeat observation' : 'Solana event'} · ${fullDate(r.time)}"><span class="date">${day}<span>${hour}</span></span></td>
-      <td>${idLink(id, url, true)}</td>
+      <td class="wallet">${idLink(r.owner, solAddr(r.owner), true, 'wallet address')}</td>
       <td class="value" title="${amount(r.amountAtomic)} XMR">${r.status === 'Reverted' ? '' : out ? '−' : '+'}${amount(r.amountAtomic, prefs.precise ? 12 : 8)}</td>
       <td>${status(r)}</td>
       <td><button title="Transaction details" aria-label="View transaction details">${icon('chevron-right')}</button></td></tr>`
@@ -348,7 +353,7 @@ document.addEventListener('click', async (e) => {
 })
 $('#export').onclick = () => {
   const csv = [
-    'UTC,Type,XMR,Status,Confirmations,Monero TXID,Solana signature,Deposit ID,Outcome signature',
+    'UTC,Type,XMR,Status,Confirmations,Solana wallet,Monero TXID,Solana signature,Deposit ID,Outcome signature',
     ...filtered().map((r) =>
       [
         new Date(r.time * 1000).toISOString(),
@@ -356,6 +361,7 @@ $('#export').onclick = () => {
         amount(r.amountAtomic).replaceAll(',', ''),
         r.status,
         r.confirmations,
+        r.owner,
         r.txid,
         r.signature,
         r.id,

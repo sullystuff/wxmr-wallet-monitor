@@ -29,6 +29,10 @@ try {
   await page.click('[data-tab=history]')
   for (const width of [1440, 1024, 960, 821, 768, 651, 430, 390, 360, 320]) {
     await page.setViewportSize({ width, height: 850 })
+    const wallet = page.locator('tr.out .wallet').first()
+    assert.ok(await wallet.locator('a').isVisible())
+    const address = await wallet.locator('.copy').getAttribute('data-copy')
+    assert.equal(await wallet.locator('a').getAttribute('href'), 'https://solscan.io/account/' + address)
     assert.ok(
       await page.evaluate(
         () =>
