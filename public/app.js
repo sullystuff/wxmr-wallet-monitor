@@ -100,7 +100,7 @@ function status(r) {
   if (r.confirmations != null) {
     const count = num(r.confirmations)
     if (r.status === 'Confirmed') text = count + ' conf.'
-    else if (r.status === 'Confirming') text = count + ' / 10 conf.'
+    else if (r.status === 'Confirming') text = count + (r.confirmations >= 10 ? ' conf.' : ' / 10 conf.')
     else text += ' · ' + count + ' conf.'
   }
   const hint =
@@ -228,6 +228,7 @@ function details(key) {
       field('Status', status(r)) +
       field(r.id ? 'Observed in heartbeat' : 'Solana event', fullDate(r.time)) +
       (r.confirmations != null ? field('Monero confirmations', num(r.confirmations)) : '') +
+      (r.id ? field('Reported by heartbeat', num(r.reportedConfirmations)) : '') +
       (r.checked
         ? field('TXID checked', fullDate(r.checked))
         : r.txid
@@ -246,7 +247,7 @@ function details(key) {
       field('Solana account', idLink(r.owner, solAddr(r.owner))) +
       '<p>' +
       (r.id
-        ? 'Heartbeat observations use public deposit IDs. The bridge does not publish the incoming Monero hash.'
+        ? 'The heartbeat publishes a deposit ID, not the Monero hash. After the first reported confirmation, the count includes new Monero blocks since that snapshot. Only a Solana mint marks the deposit minted.'
         : !out
           ? 'Finalized deposit mint on Solana. The incoming Monero hash is private.'
           : r.status === 'Reverted'

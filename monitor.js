@@ -93,8 +93,15 @@ export function activity({ transactions, proofs, height, beat }) {
       laterMints.set(key, laterMints.get(key) - 1)
       continue
     }
+    // The heartbeat reports height minus inclusion block. Only advance a
+    // deposit after the bridge has actually observed it in a block.
+    const added = d.confirmations > 0 ? Math.max(0, (height ?? beat.moneroHeight) - beat.moneroHeight) : 0
+    const confirmations = d.confirmations + added
     rows.push({
       ...d,
+      reportedConfirmations: d.confirmations,
+      confirmations,
+      blocks: Math.max(0, 10 - confirmations),
       type: 'deposit',
       time: beat.observedAt,
       status: d.status[0].toUpperCase() + d.status.slice(1),

@@ -144,7 +144,7 @@ test('heartbeat verifies ownership, digest and generation, and exposes pending d
   await assert.rejects(heartbeat(rpc))
 })
 test('a later mint removes only one matching pending observation until the heartbeat catches up', () => {
-  const d = { owner: 'user', pda: 'account', amountAtomic: '12', status: 'confirming' }
+  const d = { owner: 'user', pda: 'account', amountAtomic: '12', status: 'confirming', confirmations: 0 }
   const beat = {
     observedAt: 20,
     deposits: [
@@ -159,4 +159,23 @@ test('a later mint removes only one matching pending observation until the heart
   assert.equal(rows.filter((r) => r.type === 'deposit').length, 2)
   assert.ok(rows.some((r) => r.id === '3'))
   assert.equal(beat.deposits.length, 3)
+})
+
+test('only deposits with a reported confirmation advance between heartbeats', () => {
+  const deposit = { id: 'pending', confirmations: 0, blocks: 10, status: 'confirming' }
+  const beat = { observedAt: 100, moneroHeight: 300, deposits: [deposit] }
+  const row = (height) => activity({ transactions: {}, beat, height })[0]
+  assert.equal(row(305).confirmations, 0)
+  Object.assign(deposit, { confirmations: 1, blocks: 9 })
+  assert.equal(row(299).confirmations, 1)
+  assert.equal(row(305).confirmations, 6)
+  assert.equal(row(305).blocks, 4)
+  assert.equal(row(310).confirmations, 11)
+  assert.equal(row(310).blocks, 0)
+  assert.equal(row(310).status, 'Confirming')
+  assert.equal(row(310).reportedConfirmations, 1)
+  assert.equal(deposit.confirmations, 1)
+  beat.moneroHeight = 310
+  Object.assign(deposit, { confirmations: 0, blocks: 10 })
+  assert.equal(row(311).confirmations, 0)
 })
