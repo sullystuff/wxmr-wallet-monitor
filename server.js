@@ -54,6 +54,16 @@ const sprite = names
 assets.set('/icons.svg', ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg">' + sprite + '</svg>'])
 const port = Number(process.env.PORT || 3210),
   host = process.env.HOST || '127.0.0.1'
+// Send small invalidations, coalescing updates from the same indexing pass.
+const listeners = new Set()
+let scheduled
+function notify() {
+  if (!listeners.size || scheduled) return
+  scheduled = setTimeout(() => {
+    scheduled = null
+    for (const res of listeners) res.write('data: update\n\n')
+  }, 150)
+}
 createServer((req, res) => {
   res.setHeader(
     'Content-Security-Policy',
@@ -61,6 +71,14 @@ createServer((req, res) => {
   )
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Cache-Control', 'no-store')
+  if (req.url === '/api/updates' && req.method === 'GET') {
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('X-Accel-Buffering', 'no')
+    res.write('retry: 3000\ndata: ready\n\n')
+    listeners.add(res)
+    res.on('close', () => listeners.delete(res))
+    return
+  }
   if (req.url === '/api/wallet') {
     res.setHeader('Content-Type', 'application/json')
     return res.end(JSON.stringify(snapshot()))
@@ -74,5 +92,5 @@ createServer((req, res) => {
   res.end(asset[1])
 }).listen(port, host, () => {
   console.log('Wallet viewer at http://' + host + ':' + port)
-  start()
+  start(notify)
 })

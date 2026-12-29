@@ -89,7 +89,13 @@ function filtered() {
 }
 function status(r) {
   if (r.status === 'Reverted') return '<span class="status reverted">Reverted</span>'
-  const text = r.status === 'Confirming' ? `${r.confirmations} / 10` : r.status
+  let text = r.status
+  if (r.confirmations != null) {
+    const count = num(r.confirmations)
+    if (r.status === 'Confirmed') text = count + ' conf.'
+    else if (r.status === 'Confirming') text = count + ' / 10 conf.'
+    else text += ' · ' + count + ' conf.'
+  }
   const hint = r.confirmations != null ? r.confirmations + ' Monero confirmations' : r.status
   return `<span title="${hint}" class="status ${pending(r) ? 'pending' : ''}">${icon(pending(r) ? 'clock-3' : 'circle-check')}${text}</span>`
 }
@@ -185,6 +191,7 @@ function render() {
   if (tab === 'heartbeat') heartbeat()
   else history()
   if (active) details(active)
+  else if (dialog.open && $('h2').textContent === 'Network status') networkStatus()
 }
 function show(title, html) {
   $('h2').textContent = title
@@ -266,7 +273,7 @@ $('#settings').onclick = () => {
     }
   }
 }
-$('#connection').onclick = () =>
+const networkStatus = () =>
   show(
     'Network status',
     field('Solana mainnet', fullDate(data.solanaAt)) +
@@ -276,6 +283,7 @@ $('#connection').onclick = () =>
       (data.program ? field('Bridge program', idLink(data.program, solAddr(data.program), true)) : '') +
       '<p>Watching the latest 400 finalized bridge signatures. The balance comes from the bridge heartbeat. Pending transfers may already be reflected in it.</p>',
   )
+$('#connection').onclick = networkStatus
 $('#close').onclick = () => dialog.close()
 dialog.onclose = () => {
   active = null
@@ -352,9 +360,13 @@ $('#export').onclick = () => {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
-let busy = false
+let busy = false,
+  queued = false
 async function refresh() {
-  if (busy) return
+  if (busy) {
+    queued = true
+    return
+  }
   busy = true
   try {
     const res = await fetch('/api/wallet', { signal: AbortSignal.timeout(8000) })
@@ -366,6 +378,10 @@ async function refresh() {
   }
   busy = false
   render()
+  if (queued) {
+    queued = false
+    refresh()
+  }
 }
 $('#refresh').onclick = () => {
   $('#refresh').classList.add('busy')
@@ -374,4 +390,23 @@ $('#refresh').onclick = () => {
 }
 render()
 refresh()
-setInterval(refresh, 5000)
+// Notifications trigger a fresh snapshot. Fall back to polling on lost or buffered streams.
+let lastNotice = 0
+if ('EventSource' in window) {
+  const updates = new EventSource('/api/updates')
+  updates.onmessage = () => {
+    lastNotice = Date.now()
+    refresh()
+  }
+  updates.onerror = () => {
+    lastNotice = 0
+  }
+}
+setInterval(() => {
+  if (Date.now() - lastNotice > 15000) refresh()
+  else connection()
+}, 5000)
+window.addEventListener('online', refresh)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refresh()
+})

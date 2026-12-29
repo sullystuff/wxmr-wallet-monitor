@@ -120,7 +120,7 @@ header {
   border-bottom: 1px solid var(--line);
 }
 header .bar {
-  height: 72px;
+  height: 56px;
   gap: 16px;
 }
 .brand {
@@ -198,7 +198,7 @@ h1 {
   height: 19px;
 }
 main.wrap {
-  padding: 28px 0 80px;
+  padding: 14px 0 53px;
 }
 .hero,
 .panel,
@@ -212,12 +212,12 @@ dialog {
   position: relative;
   background: linear-gradient(110deg, #1d1f26, #191b21 54%);
   isolation: isolate;
-  margin-bottom: 24px;
+  margin-bottom: 14px;
 }
 canvas {
   position: absolute;
   height: 100%;
-  width: 68%;
+  width: min(60%, 620px);
   right: 0;
   bottom: 0;
   z-index: -1;
@@ -225,7 +225,7 @@ canvas {
   mask-image: linear-gradient(90deg, transparent, #000 35%);
 }
 .overview {
-  padding: 25px 31px 28px;
+  padding: 12px 23px 16px;
 }
 .caption {
   font-weight: 500;
@@ -240,17 +240,17 @@ canvas {
   display: flex;
   align-items: baseline;
   gap: 12px;
-  margin: 5px 0 23px;
+  margin: 0 0 10px;
 }
 .amount strong {
-  font-size: clamp(31px, 3.45vw, 47px);
+  font-size: clamp(27px, 2.65vw, 35px);
   letter-spacing: -1.8px;
   font-weight: 590;
   line-height: 1.18;
 }
 .amount span {
   color: var(--accent);
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 570;
 }
 .breakdown > div + div {
@@ -260,12 +260,12 @@ canvas {
 }
 .breakdown .caption {
   font-size: 13px;
-  margin-bottom: 7px;
+  margin-bottom: 3px;
   color: var(--muted);
   gap: 6px;
 }
 .breakdown strong {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 540;
   letter-spacing: -0.3px;
 }
@@ -287,7 +287,7 @@ nav button {
   font-size: 14px;
   font-weight: 550;
   position: relative;
-  height: 67px;
+  height: 49px;
   gap: 9px;
 }
 nav button[aria-pressed='true'] {
@@ -388,7 +388,7 @@ th button {
 }
 th {
   background: #16181e;
-  height: 42px;
+  height: 33px;
 }
 th:first-child,
 td:first-child {
@@ -414,7 +414,7 @@ td:last-child {
   color: #797f90;
 }
 td {
-  height: 58px;
+  height: 39px;
   font-size: 13.5px;
   color: #dce0e9;
 }
@@ -429,9 +429,9 @@ td > span {
   font-weight: 500;
 }
 .type .icon {
-  width: 30px;
-  height: 30px;
-  padding: 6px;
+  width: 23px;
+  height: 23px;
+  padding: 4px;
   border-radius: 50%;
   stroke-width: 2.25;
 }
@@ -497,7 +497,7 @@ footer .icon {
 #summary {
   font-size: 13px;
   color: var(--muted);
-  padding: 15px 23px;
+  padding: 7px 23px;
   gap: 13px;
 }
 #summary button {
@@ -513,7 +513,7 @@ footer {
   z-index: 2;
 }
 footer .bar {
-  height: 40px;
+  height: 32px;
   color: var(--muted);
   font-size: 12px;
   gap: 24px;
@@ -646,11 +646,11 @@ p,
     gap: 0;
   }
   nav button {
-    height: 53px;
+    height: 42px;
   }
   #tools {
     width: 100%;
-    margin: 12px 0;
+    margin: 7px 0;
   }
   .search {
     flex: 1;
@@ -713,7 +713,7 @@ p,
     gap: 14px;
   }
   .overview {
-    padding: 17px 18px 22px;
+    padding: 9px 16px 13px;
   }
   .amount span {
     font-size: 16px;
@@ -739,7 +739,7 @@ p,
     margin-left: 5px;
   }
   .amount {
-    margin: 3px 0 17px;
+    margin: 1px 0 8px;
   }
   canvas {
     width: 65%;
@@ -750,7 +750,7 @@ p,
     width: calc(100% - 28px);
   }
   header .bar {
-    height: 60px;
+    height: 49px;
     gap: 7px;
   }
   .brand {
@@ -782,7 +782,7 @@ p,
     margin-bottom: 15px;
   }
   .overview {
-    padding: 14px 15px 18px;
+    padding: 7px 12px 12px;
   }
   .caption {
     font-size: 13px;
@@ -814,7 +814,7 @@ p,
   }
   canvas {
     width: 365px;
-    height: 154px;
+    height: 100%;
     right: -62px;
     mask-image: linear-gradient(90deg, transparent 27%, #000 67%), linear-gradient(transparent, #000 17%);
     mask-composite: intersect;
@@ -874,8 +874,8 @@ p,
     display: grid;
     grid-template-columns: 1fr auto 15px;
     align-items: center;
-    gap: 4px 9px;
-    padding: 13px 12px;
+    gap: 2px 6px;
+    padding: 7px 10px;
     border-bottom: 1px solid var(--line);
   }
   td,
@@ -890,7 +890,7 @@ p,
   }
   td:first-child {
     position: relative;
-    padding-left: 40px;
+    padding-left: 30px;
   }
   .type .icon {
     position: absolute;
@@ -907,7 +907,7 @@ p,
   }
   td:nth-child(2) {
     grid-area: 2/1;
-    margin-left: 40px;
+    margin-left: 30px;
   }
   td:nth-child(4) {
     grid-area: 1/2;
@@ -980,21 +980,21 @@ p,
 }
 @media (min-width: 651px) and (max-width: 960px) {
   canvas {
-    width: 560px;
+    width: 480px;
     right: -35px;
     mask-image: linear-gradient(90deg, transparent 7%, #000 54%);
   }
 }
 @media (max-width: 650px) {
   canvas {
-    width: 470px;
-    right: -91px;
+    width: 396px;
+    right: -68px;
     mask-image: linear-gradient(90deg, transparent 27%, #000 67%), linear-gradient(transparent, #000 17%);
     mask-composite: intersect;
   }
 }
 @media (max-width: 390px) {
   canvas {
-    right: -105px;
+    right: -78px;
   }
 }

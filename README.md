@@ -32,7 +32,7 @@ Run one process per cache directory. The HTTP server has no authentication and b
 
 The bridge program is [EzBkC8P5wxab9kwrtV5hRdynHAfB5w3UPcPXNgMseVA8](https://solscan.io/account/EzBkC8P5wxab9kwrtV5hRdynHAfB5w3UPcPXNgMseVA8). The monitor checks the mainnet genesis hash, program ownership of heartbeat accounts, page generation and digest, and successful bridge log frames. The heartbeat is the operator's reported wallet state. Explorer inclusion verifies the published hash only. It cannot establish the private Monero amount, recipient or full wallet history.
 
-The browser reads `/api/wallet` every five seconds. After indexing, the server normally polls Solana signatures every ten seconds, the heartbeat every twenty seconds and Monero height every thirty seconds. Pending TXIDs are rechecked about once a minute. The display flags heartbeats over six minutes old and reports upstream errors in the header.
+The browser listens for server events at `/api/updates` and fetches `/api/wallet` when the monitor updates. It falls back to five-second polling if the stream disconnects or goes quiet. Returning to the tab also refreshes the wallet. After indexing, the server normally polls Solana signatures every ten seconds, the heartbeat every twenty seconds and Monero height every thirty seconds. Pending TXIDs are rechecked when the explorer reports a new block or after about a minute. The status column shows confirmation counts even after ten confirmations. Finalized mints only show “Minted” because incoming hashes are private. The display flags heartbeats over six minutes old and reports upstream errors in the header.
 
 ## Tests
 

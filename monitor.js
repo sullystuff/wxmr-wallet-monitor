@@ -11,9 +11,11 @@ try {
   if (e.code !== 'ENOENT') throw e
 }
 const errors = new Set()
+let changed = () => {}
 function save() {
   writeFileSync(cache + '.tmp', JSON.stringify(state))
   renameSync(cache + '.tmp', cache)
+  changed()
 }
 async function rpc(method, params = []) {
   const res = await fetch(endpoint, {
@@ -213,7 +215,12 @@ async function checkTransactions() {
   for (const id of ids) {
     if (failedLookups.get(id) > now()) continue
     const old = state.proofs[id]
-    if (old && (now() - old.checked < 50 || (old.block && old.height - old.block >= 10))) continue
+    if (
+      old &&
+      ((now() - old.checked < 50 && old.height >= state.height) ||
+        (old.block && old.height - old.block >= 10))
+    )
+      continue
     try {
       const data = await explorer('transaction/' + id)
       state.proofs[id] = inclusion(id, data)
@@ -230,14 +237,16 @@ async function checkTransactions() {
   }
   if (failedLookups.size) throw Error('Unverified payout')
 }
-export function start() {
+export function start(onUpdate) {
+  changed = onUpdate
   async function loop(name, fn, interval) {
     try {
       await fn()
-      errors.delete(name)
+      if (errors.delete(name) || name === 'Solana') changed()
     } catch {
       if (!errors.has(name)) console.warn(name + ' unavailable. Retrying.')
       errors.add(name)
+      changed()
     }
     setTimeout(() => loop(name, fn, interval), typeof interval === 'function' ? interval() : interval)
   }

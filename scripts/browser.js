@@ -40,6 +40,21 @@ try {
   }
   await page.locator('tr.out td:last-child button').first().click()
   assert.equal(await page.locator('dialog').isVisible(), true)
+  await page.click('#close')
+
+  // Keep the real server event stream, substituting deterministic wallet observations.
+  const snapshot = await page.evaluate(async () => (await fetch('/api/wallet')).json())
+  const withdrawal = snapshot.rows.find((row) => row.type === 'withdraw')
+  snapshot.rows = [{ ...withdrawal, status: 'Confirming', confirmations: 9 }]
+  await page.route('**/api/wallet', (route) => route.fulfill({ json: snapshot }))
+  await page.reload()
+  const status = page.locator('tbody .status')
+  await status.filter({ hasText: '9 / 10 conf.' }).waitFor()
+  snapshot.rows[0].status = 'Confirmed'
+  snapshot.rows[0].confirmations = 12
+  snapshot.beat.balanceAtomic = '12345000000000000'
+  await status.filter({ hasText: '12 conf.' }).waitFor({ timeout: 25000 })
+  assert.equal(await page.locator('#balance').innerText(), '12,345.00')
   assert.deepEqual(errors, [])
   console.log('Browser checks passed')
 } finally {
