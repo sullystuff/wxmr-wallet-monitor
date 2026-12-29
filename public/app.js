@@ -2,6 +2,7 @@ const $ = s=>document.querySelector(s)
 const icon = name=>`<svg class="icon" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon))
 const dialog=$('dialog')
+let detailHTML
 const prefs=JSON.parse(localStorage.getItem('display')||'{}')
 let lastTable=''
 const limit=10
@@ -11,6 +12,7 @@ const now=()=>Math.floor(Date.now()/1000)
 const pending=r=>!['Reverted','Confirmed','Minted'].includes(r.status)
 const direction=r=>r.type==='withdraw'?'Outgoing':'Incoming'
 const identifier=r=>r.txid||r.signature||r.id
+const rowKey=r=>r.id||r.signature+'-'+r.index
 const solTx=id=>'https://solscan.io/tx/'+id
 const solAddr=id=>'https://solscan.io/account/'+id
 const xmrTx=id=>'https://xmrchain.net/tx/'+id
@@ -67,7 +69,7 @@ function history(){
   const start=page*limit
   const rows=list.slice(start,start+limit).map(r=>{
     const out=r.type==='withdraw', [day,hour]=date(r.time)
-    const key=r.signature||r.id
+    const key=rowKey(r)
     const id=identifier(r)
     const url=r.txid?xmrTx(id):r.signature?solTx(id):null
     return `<tr data-row="${key}" class="${out?'out':'in'}">
@@ -110,6 +112,7 @@ function connection(){
   if(stale)warnings.push('Stale heartbeat. Balances and pending deposits may be outdated.')
   if(now()-data.solanaAt>90 || now()-data.moneroAt>90)warnings.push('Network data may be outdated.')
   const online=!warnings.length && Boolean(data.solanaAt && data.moneroAt && h)
+  $('#connection').setAttribute('aria-label','Network status')
   $('#connection span').textContent=warnings.length?'Degraded':online?'Connected':'Connecting'
   $('#connection').classList.toggle('online',online)
   $('#warning').textContent=warnings.join(' ')
@@ -132,11 +135,11 @@ function render(){
 }
 function show(title,html){
   $('h2').textContent=title
-  $('#detail').innerHTML=html
+  if(detailHTML!==html){$('#detail').innerHTML=html;detailHTML=html}
   if(!dialog.open)dialog.showModal()
 }
 function details(key){
-  const r=data.rows.find(item=>(item.signature||item.id)===key)
+  const r=data.rows.find(item=>rowKey(item)===key)
   if(!r){
     active=null
     return show('Activity updated','<p>This entry is no longer in the latest snapshot. Check History for new mint events.</p>')
@@ -147,6 +150,7 @@ function details(key){
     field('Amount',amount(r.amountAtomic)+' XMR')+field('Status',status(r))+
     field(r.id?'Observed in heartbeat':'Solana event',fullDate(r.time))+
     (r.confirmations!=null?field('Monero confirmations',num(r.confirmations)):'')+
+    (r.checked?field('TXID checked',fullDate(r.checked)):'')+
     (r.block?field('Monero block',num(r.block)):'')+
     (r.txid?field('Monero TXID',idLink(r.txid,xmrTx(r.txid))):'')+
     (r.id?field('Public deposit ID',idLink(r.id)):'')+
@@ -182,7 +186,7 @@ $('#connection').onclick=()=>show('Network status',
   (data.program?field('Bridge program',idLink(data.program,solAddr(data.program),true)):'')+
   '<p>Watching the latest 400 finalized bridge signatures. The balance comes from the bridge heartbeat. Pending transfers may already be reflected in it.</p>')
 $('#close').onclick=()=>dialog.close()
-dialog.onclose=()=>active=null
+dialog.onclose=()=>{active=null;detailHTML=null}
 dialog.onclick=e=>{if(e.target===dialog && !dialog.matches(':hover'))dialog.close()}
 $('#hide').onclick=()=>{prefs.hidden=!prefs.hidden;save();render()}
 $('#pulse').onclick=()=>{switchTab('heartbeat');$('.panel').scrollIntoView()}

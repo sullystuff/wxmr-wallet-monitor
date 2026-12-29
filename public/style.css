@@ -217,3 +217,10 @@ p,.empty{font-size:13px;line-height:1.6}
  .hero:after{background:linear-gradient(90deg,#1d1f26 44%,transparent 92%)}
  .value{font-size:12px!important}
 }
+@media(min-width:651px) and (max-width:960px){
+ canvas{width:560px;right:-35px;mask-image:linear-gradient(90deg,transparent 7%,#000 54%)}
+}
+@media(max-width:650px){
+ canvas{width:470px;right:-91px;mask-image:linear-gradient(90deg,transparent 27%,#000 67%),linear-gradient(transparent,#000 17%);mask-composite:intersect}
+}
+@media(max-width:390px){canvas{right:-105px}}

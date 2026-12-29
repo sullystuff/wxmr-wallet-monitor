@@ -1,0 +1,74 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
+import {decodeEvent,decodeLogs,heartbeat,PROGRAM_ID} from '../bridge.js'
+import {activity,inclusion} from '../monitor.js'
+
+const digest=x=>createHash('sha256').update(x).digest()
+const tag=x=>digest(x).subarray(0,8)
+function u64(n){const b=Buffer.alloc(8);b.writeBigUInt64LE(BigInt(n));return b}
+function str(s){const size=Buffer.alloc(4);size.writeUInt32LE(s.length);return Buffer.concat([size,Buffer.from(s)])}
+const addresses=Buffer.alloc(64,2)
+const id='ab'.repeat(32)
+const request=Buffer.concat([tag('event:WithdrawRequestedEvent'),addresses,u64(34),u64(123),u64(4),str('4'.repeat(95)),Buffer.of(1),u64(5)])
+const completion=Buffer.concat([tag('event:WithdrawCompletedEvent'),addresses,u64(123),str('4'.repeat(95)),str(id),str('skip-this-field')])
+const event=decodeEvent(request)
+const result=decodeEvent(completion)
+test('decode only successful bridge invocations, discard the transaction key',()=>{
+  const logs=['Program Other invoke [1]','Program data: '+request.toString('base64'),
+    'Program '+PROGRAM_ID+' invoke [2]','Program data: '+completion.toString('base64'),
+    'Program '+PROGRAM_ID+' success','Program Other success']
+  const rows=decodeLogs(logs)
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].txid,id)
+  assert.ok(!JSON.stringify(rows).includes('skip-this-field'))
+  assert.deepEqual(decodeLogs([...logs.slice(0,-1),'Program Other failed: error']),[])
+  assert.throws(()=>decodeLogs(logs.slice(0,-1)))
+  assert.throws(()=>decodeEvent(completion.subarray(0,-1)))
+})
+test('a single request progresses through missing TXID, unknown inclusion, mempool, mined and confirmed',()=>{
+  const state={transactions:{a:{signature:'a',slot:1,events:[event]}},proofs:{},height:30}
+  const row=()=>{const rows=activity(state); assert.equal(rows.length,1); return rows[0]}
+  assert.equal(row().status,'Unconfirmed')
+  assert.equal(row().txid,undefined)
+  state.transactions.b={signature:'b',slot:2,events:[result]}
+  assert.equal(row().status,'Unconfirmed')
+  assert.equal(row().signature,'a')
+  assert.equal(row().txid,id)
+  assert.throws(()=>inclusion(id,{tx_hash:'other',block_height:1,current_height:30}))
+  state.proofs[id]=inclusion(id,{tx_hash:id,block_height:0,current_height:30})
+  assert.equal(row().confirmations,0)
+  state.proofs[id]=inclusion(id,{tx_hash:id,block_height:20,current_height:29})
+  assert.equal(row().status,'Confirming')
+  assert.equal(row().confirmations,9)
+  state.proofs[id]=inclusion(id,{tx_hash:id,block_height:20,current_height:30})
+  assert.equal(row().status,'Confirmed')
+  state.transactions.b.events=[{...result,owner:'other'}]
+  assert.equal(row().txid,undefined)
+  state.transactions.b.events=[{...event,type:'refund'}]
+  assert.equal(row().status,'Reverted')
+})
+test('heartbeat verifies ownership, digest and generation, and exposes pending deposits without an XMR hash',async()=>{
+  const payload=gzipSync(JSON.stringify({format:'wxmr-heartbeat-v1',observedAt:1,moneroHeight:2,
+    unlockedAtomic:'10',balanceAtomic:'15',unlocks:[{blocks:2,amountAtomic:'5',availableAtomic:'15'}],
+    deposits:[{id:'a'.repeat(20),account:PROGRAM_ID,deposit:PROGRAM_ID,amountAtomic:'5',confirmations:3,blocks:7,status:'confirming'}]}))
+  const root=Buffer.concat([tag('account:Heartbeat'),u64(1),u64(2),Buffer.of(1,0),digest(payload)])
+  const page=Buffer.concat([tag('account:HeartbeatPage'),u64(1),Buffer.of(0,0),Buffer.alloc(4),payload])
+  page.writeUInt32LE(payload.length,18)
+  let owner=PROGRAM_ID
+  const account=b=>({owner,data:[b.toString('base64'),'base64']})
+  const rpc=async method=>method==='getAccountInfo'?{context:{slot:1},value:account(root)}:{value:[account(page)]}
+  const beat=await heartbeat(rpc)
+  const [row]=activity({transactions:{},beat})
+  assert.equal(row.confirmations,3)
+  assert.equal(row.txid,undefined)
+  owner='other'
+  await assert.rejects(heartbeat(rpc))
+  owner=PROGRAM_ID
+  page[8]=2
+  await assert.rejects(heartbeat(rpc))
+  page[8]=1
+  root[26]^=1
+  await assert.rejects(heartbeat(rpc))
+})

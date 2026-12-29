@@ -43,11 +43,12 @@ export function activity({transactions,proofs,height,beat}){
     if(done.type==='refund'){ row.status='Reverted'; continue }
     row.txid = done.txid
     const proof = proofs[row.txid]
-    row.status='Unconfirmed'
     if(!proof) continue
     row.checked = proof.checked
     row.block = proof.block
-    row.confirmations = proof.block ? Math.max(0,(height??proof.height)-proof.block) : 0
+    // Require the explorer to see the transaction at depth 10 before marking it confirmed.
+    const depth = proof.block ? Math.max(0,proof.height-proof.block) : 0
+    row.confirmations = depth>=10 && height ? Math.max(0,height-proof.block) : depth
     row.status = row.confirmations>=10 ? 'Confirmed' : 'Confirming'
   }
   for(const d of beat?.deposits??[]){
@@ -74,30 +75,41 @@ async function readBeat(){
   state.heartbeatAt=now()
   save()
 }
+let head
+const retries = new Map()
 async function history(){
   await verify()
-  const sigs = await rpc('getSignaturesForAddress',[PROGRAM_ID,{commitment:'finalized',limit:400}])
+  // Most polls only need the newest signature. Rescan the window on change.
+  const fetchSigs = limit => rpc('getSignaturesForAddress',[PROGRAM_ID,{commitment:'finalized',limit}])
+  if(head && !state.queue && (await fetchSigs(1))[0]?.signature === head){
+    state.solanaAt=now()
+    return
+  }
+  const sigs = await fetchSigs(400)
   if(!sigs.length || !sigs.every(s=>s.confirmationStatus==='finalized' && /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(s.signature) && Number.isSafeInteger(s.slot))) throw Error('History unavailable')
+  head=sigs[0].signature
   const keep = new Set(sigs.map(s=>s.signature))
   for (const key of Object.keys(state.transactions)) if(!keep.has(key)) delete state.transactions[key]
+  for(const key of retries.keys()) if(!keep.has(key)) retries.delete(key)
   const queue=sigs.filter(s=>!s.err && !state.transactions[s.signature])
   state.queue=queue.length
   state.slot=sigs[0].slot
   state.solanaAt=now()
   let failures=0
-  for(const s of queue.slice(0,24)){
+  for(const s of queue.filter(s=>(retries.get(s.signature)??0)<=now()).slice(0,16)){
     try {
       const tx=await rpc('getTransaction',[s.signature,{encoding:'json',commitment:'finalized',maxSupportedTransactionVersion:1}])
       if(tx.slot!==s.slot || tx.transaction.signatures[0]!==s.signature || tx.meta.err || !Number.isSafeInteger(tx.blockTime)) throw Error('Bad transaction')
       const events=decodeLogs(tx.meta.logMessages)
       state.transactions[s.signature]={signature:s.signature,slot:s.slot,time:tx.blockTime,events}
+      retries.delete(s.signature)
       state.queue--
       if(events.length) save()
-    } catch { if(++failures>=3) break }
+    } catch { retries.set(s.signature,now()+60); if(++failures>=3) break }
     await sleep(340)
   }
   save()
-  if(failures) throw Error('Missing transactions')
+  if(retries.size) throw Error('Missing transactions')
 }
 async function network(){
   const info=await explorer('networkinfo')
@@ -106,25 +118,32 @@ async function network(){
   state.moneroAt=now()
   save()
 }
+const failedLookups = new Map()
+export function inclusion(id,data){
+  if(data.tx_hash!==id || !Number.isSafeInteger(data.block_height) || data.block_height<0 ||
+    !Number.isSafeInteger(data.current_height) || data.current_height<data.block_height) throw Error('Invalid explorer response')
+  return {block:data.block_height,height:data.current_height,checked:now()}
+}
 async function checkTransactions(){
   const ids = new Set(activity(state).map(r=>r.txid).filter(Boolean))
   for(const id of Object.keys(state.proofs)) if(!ids.has(id)) delete state.proofs[id]
-  let count=0,failed=false
+  for(const id of failedLookups.keys()) if(!ids.has(id)) failedLookups.delete(id)
+  let count=0
   for(const id of ids){
+    if(failedLookups.get(id)>now()) continue
     const old=state.proofs[id]
     if(old && (now()-old.checked<50 || (old.block && old.height-old.block>=10))) continue
     try {
       const data=await explorer('transaction/'+id)
-      if(data.tx_hash!==id || !Number.isSafeInteger(data.block_height) || data.block_height<0 ||
-        !Number.isSafeInteger(data.current_height) || data.current_height<data.block_height) throw Error('Invalid proof')
-      state.proofs[id]={block:data.block_height,height:data.current_height,checked:now()}
+      state.proofs[id]=inclusion(id,data)
+      failedLookups.delete(id)
       if(state.height<data.current_height) state.height=data.current_height
       save()
-    } catch { failed=true; delete state.proofs[id] }
+    } catch { failedLookups.set(id,now()+30); delete state.proofs[id]; save() }
     if(++count>=8) break
     await sleep(750)
   }
-  if(failed) throw Error('Unverified payout')
+  if(failedLookups.size) throw Error('Unverified payout')
 }
 export function start(){
   async function loop(name,fn,interval){
@@ -133,7 +152,7 @@ export function start(){
     setTimeout(()=>loop(name,fn,interval),typeof interval==='function'?interval():interval)
   }
   loop('Heartbeat',readBeat,20000)
-  loop('Solana',history,()=>state.queue && !errors.has('Solana')?1500:20000)
+  loop('Solana',history,()=>state.queue && !errors.has('Solana')?1500:10000)
   loop('Monero',network,30000)
   loop('Transaction lookup',checkTransactions,8000)
 }

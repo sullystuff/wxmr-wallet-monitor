@@ -4,7 +4,8 @@
   "description": "Watch-only wXMR bridge wallet monitor",
   "scripts": {
     "test": "node --test",
-    "start": "node --env-file-if-exists=.env server.js"
+    "start": "node --env-file-if-exists=.env server.js",
+    "test:browser": "node scripts/browser.js"
   },
   "keywords": [],
   "author": "",
@@ -17,7 +18,8 @@
     "lucide-static": "^1.96.0"
   },
   "devDependencies": {
-    "playwright": "^1.66.1"
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
   },
   "engines": {
     "node": ">=22.13"
