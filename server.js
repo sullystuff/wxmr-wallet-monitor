@@ -1,0 +1,33 @@
+import {createServer} from 'node:http'
+import {readFileSync} from 'node:fs'
+import {snapshot,start} from './monitor.js'
+
+const assets = new Map()
+for(const file of ['index.html','style.css','app.js','landscape.js','monero.svg']){
+  const mime={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml'}[file.split('.')[1]]
+  assets.set('/'+file,[mime,readFileSync('public/'+file)])
+}
+assets.set('/inter.woff2',['font/woff2',readFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')])
+const names=['eye','eye-off','shield-check','refresh-cw','settings','lock-keyhole','lock-keyhole-open','history','clock-3','activity','search','chevron-down','chevron-right','chevron-left','download','copy','circle-check','arrow-down-left','arrow-up-right','x','external-link','arrow-down','arrow-up','check','triangle-alert','sliders-horizontal','radio','circle-help']
+const sprite=names.map(name=>{
+  const svg=readFileSync('node_modules/lucide-static/icons/'+name+'.svg','utf8')
+  return '<symbol id="'+name+'" viewBox="0 0 24 24">'+svg.split(/<svg[^>]*>/)[1].split('</svg>')[0]+'</symbol>'
+}).join('')
+assets.set('/icons.svg',['image/svg+xml','<svg xmlns="http://www.w3.org/2000/svg">'+sprite+'</svg>'])
+const port=Number(process.env.PORT||3210),host=process.env.HOST||'127.0.0.1'
+createServer((req,res)=>{
+  res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+  res.setHeader('X-Content-Type-Options','nosniff')
+  res.setHeader('Cache-Control','no-store')
+  if(req.url==='/api/wallet'){
+    res.setHeader('Content-Type','application/json')
+    return res.end(JSON.stringify(snapshot()))
+  }
+  const asset=assets.get(req.url==='/'?'/index.html':req.url)
+  if(!asset){res.writeHead(404);return res.end()}
+  res.setHeader('Content-Type',asset[0])
+  res.end(asset[1])
+}).listen(port,host,()=>{
+  console.log('Wallet viewer at http://'+host+':'+port)
+  start()
+})
