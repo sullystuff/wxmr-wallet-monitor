@@ -13,9 +13,13 @@
   "type": "module",
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
+    "@noble/hashes": "^2.4.0",
     "@solana/addresses": "^8.7.0",
+    "@solana/transaction-messages": "^8.7.0",
+    "@solana/transactions": "^8.7.0",
     "bs58": "^6.0.0",
-    "lucide-static": "^1.96.0"
+    "lucide-static": "^1.96.0",
+    "socks-proxy-agent": "^10.1.1"
   },
   "devDependencies": {
     "playwright": "^1.66.1",

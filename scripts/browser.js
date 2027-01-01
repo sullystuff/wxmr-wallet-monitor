@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import fixture from '../test/fixtures/xmr-transaction.json' with { type: 'json' }
 const browser = await chromium.launch()
 const page = await browser.newPage()
 page.setDefaultTimeout(5000)
@@ -63,10 +64,38 @@ try {
   await page.reload()
   const status = page.locator('tbody .status')
   await status.filter({ hasText: 'Unconfirmed' }).waitFor()
-  Object.assign(snapshot.rows[0], { txid: 'ab'.repeat(32), status: 'Confirming', confirmations: 0 })
+  await page.locator('tr.out td:last-child button').first().click()
+  assert.equal(await page.locator('#view-signed').count(), 0)
+  Object.assign(snapshot.rows[0], { txid: fixture.txid, status: 'Verifying' })
+  await status.filter({ hasText: 'Verifying' }).waitFor({ timeout: 25000 })
+  assert.match(await status.getAttribute('title'), /awaiting Monero verification/)
+  let response = { status: 502, json: {} }
+  await page.route('**/api/signed-xmr/**', (route) => route.fulfill(response))
+  await page.click('#view-signed')
+  await page.getByText('Could not load or verify', { exact: false }).waitFor()
+  response = { json: { hex: fixture.hex } }
+  await page.getByRole('button', { name: 'Retry' }).click()
+  const hex = page.locator('#signed textarea')
+  assert.equal(await hex.inputValue(), fixture.hex)
+  assert.ok(await page.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth))
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.click('#copy-hex')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), fixture.hex)
+  Object.assign(snapshot.rows[0], {
+    status: 'Confirming',
+    checked: Math.floor(Date.now() / 1000),
+    confirmations: 0,
+  })
   await status.filter({ hasText: '0 / 10 conf.' }).waitFor({ timeout: 25000 })
-  assert.match(await status.getAttribute('title'), /awaiting explorer verification/)
-  Object.assign(snapshot.rows[0], { checked: Math.floor(Date.now() / 1000), confirmations: 9 })
+  assert.equal(await status.getAttribute('title'), '0 Monero confirmations')
+  assert.equal(await hex.inputValue(), fixture.hex)
+  await page.click('#back')
+  assert.match(await page.locator('dialog').innerText(), /0 \/ 10 conf/)
+  response = { json: { hex: null } }
+  await page.click('#view-signed')
+  await page.getByText('No signed transaction', { exact: false }).waitFor()
+  await page.click('#close')
+  snapshot.rows[0].confirmations = 9
   await status.filter({ hasText: '9 / 10 conf.' }).waitFor({ timeout: 25000 })
   snapshot.rows[0].status = 'Confirmed'
   snapshot.rows[0].confirmations = 12

@@ -19,7 +19,7 @@ const direction = (r) => (r.type === 'withdraw' ? 'Outgoing' : 'Incoming')
 const rowKey = (r) => r.id || r.signature + '-' + r.index
 const solTx = (id) => 'https://solscan.io/tx/' + id
 const solAddr = (id) => 'https://solscan.io/account/' + id
-const xmrTx = (id) => 'https://xmrchain.net/tx/' + id
+const xmrTx = (id) => 'https://moneroexplorer.org/tx/' + id
 const num = (n) => n?.toLocaleString('en-US') ?? '—'
 function amount(raw, places = 12) {
   if (raw == null) return '—'
@@ -105,7 +105,7 @@ function status(r) {
   }
   const hint =
     r.txid && !r.checked
-      ? 'TXID published, awaiting explorer verification'
+      ? 'TXID published, awaiting Monero verification'
       : r.confirmations != null
         ? r.confirmations + ' Monero confirmations'
         : r.status
@@ -232,10 +232,16 @@ function details(key) {
       (r.checked
         ? field('TXID checked', fullDate(r.checked))
         : r.txid
-          ? field('Explorer', 'Awaiting verification')
+          ? field('Monero', 'Awaiting verification')
           : '') +
       (r.block ? field('Monero block', num(r.block)) : '') +
       (r.txid ? field('Monero TXID', idLink(r.txid, xmrTx(r.txid))) : '') +
+      (out && r.txid
+        ? field(
+            'Signed XMR transaction',
+            '<button id="view-signed">View hex' + icon('chevron-right') + '</button>',
+          )
+        : '') +
       (r.id ? field('Public deposit ID', idLink(r.id)) : '') +
       (r.signature
         ? field(out ? 'Withdrawal request' : 'Solana mint', idLink(r.signature, solTx(r.signature)))
@@ -254,9 +260,53 @@ function details(key) {
             ? 'The bridge reversed this request.'
             : !r.txid
               ? 'Waiting for the bridge to publish the Monero TXID.'
-              : 'The amount is the net withdrawal request. The explorer checks inclusion of the published hash. Ten confirmations mark a payout confirmed.') +
+              : 'The amount is the net withdrawal request. The Monero node checks inclusion of the published hash. Ten confirmations mark a payout confirmed.') +
       '</p>',
   )
+  if ($('#view-signed')) $('#view-signed').onclick = () => viewSigned(r)
+}
+async function viewSigned(row) {
+  active = null
+  show(
+    'Signed XMR transaction',
+    '<button id="back">' +
+      icon('chevron-left') +
+      'Outgoing transfer</button>' +
+      field('Monero TXID', idLink(row.txid, xmrTx(row.txid))) +
+      '<div id="signed"></div>',
+  )
+  dialog.scrollTop = 0
+  $('#back').onclick = () => {
+    details(rowKey(row))
+    $('#view-signed')?.focus()
+  }
+  $('#back').focus()
+  const panel = $('#signed')
+  panel.innerHTML = '<p role="status">Loading signed transaction from Solana…</p>'
+  try {
+    const res = await fetch('/api/signed-xmr/' + row.pda + '/' + row.txid)
+    if (!res.ok) throw Error()
+    const { hex } = await res.json()
+    if (hex === null) {
+      panel.innerHTML = '<p>No signed transaction was published with this completion.</p>'
+      return
+    }
+    if (typeof hex !== 'string' || !/^[0-9a-f]+$/.test(hex) || hex.length % 2) throw Error()
+    panel.innerHTML =
+      '<div class="bar"><span>Raw hex · ' +
+      num(hex.length / 2) +
+      ' bytes</span>' +
+      '<button id="copy-hex">' +
+      icon('copy') +
+      'Copy hex</button></div>' +
+      '<textarea readonly spellcheck="false" aria-label="Signed XMR transaction hex"></textarea>' +
+      '<p>The signed transaction from Solana matches the Monero TXID. Copy the hex for Monero mainnet rebroadcast. This viewer is read-only.</p>'
+    panel.querySelector('textarea').value = hex
+    panel.querySelector('button').dataset.copy = hex
+  } catch {
+    panel.innerHTML = '<p>Could not load or verify the signed transaction.</p><button>Retry</button>'
+    panel.querySelector('button').onclick = () => viewSigned(row)
+  }
 }
 function switchTab(next) {
   tab = next
@@ -292,11 +342,11 @@ const networkStatus = () =>
   show(
     'Network status',
     field('Solana mainnet', fullDate(data.solanaAt)) +
-      field('Monero · xmrchain.net', fullDate(data.moneroAt)) +
+      field('Monero mainnet', fullDate(data.moneroAt)) +
       field('Heartbeat checked', fullDate(data.heartbeatAt)) +
       field('Signatures left to scan', data.queue ?? '—') +
       (data.program ? field('Bridge program', idLink(data.program, solAddr(data.program), true)) : '') +
-      '<p>Watching the latest 400 finalized bridge signatures. The balance comes from the bridge heartbeat. Pending transfers may already be reflected in it.</p>',
+      '<p>History starts with 400 recent bridge signatures and keeps new activity across restarts. The balance comes from the bridge heartbeat. Pending transfers may already be reflected in it.</p>',
   )
 $('#connection').onclick = networkStatus
 $('#close').onclick = () => dialog.close()
@@ -336,10 +386,11 @@ document.addEventListener('click', async (e) => {
   if (button?.dataset.copy) {
     try {
       await navigator.clipboard.writeText(button.dataset.copy)
-      button.innerHTML = icon('check')
-      setTimeout(() => (button.innerHTML = icon('copy')), 1400)
+      const hex = button.id === 'copy-hex'
+      button.innerHTML = icon('check') + (hex ? 'Copied' : '')
+      setTimeout(() => (button.innerHTML = icon('copy') + (hex ? 'Copy hex' : '')), 1400)
     } catch {
-      prompt('Copy ID', button.dataset.copy)
+      prompt(button.id === 'copy-hex' ? 'Copy hex' : 'Copy ID', button.dataset.copy)
     }
     return
   }

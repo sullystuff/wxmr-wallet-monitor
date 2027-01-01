@@ -234,3 +234,31 @@ export function decodeLogs(logs) {
   if (stack.length) throw new Error('Incomplete transaction logs')
   return events
 }
+
+// The bridge previously used separate publish and completion instructions.
+const complete = discriminator('global:complete_withdrawal')
+const oldComplete = discriminator('global:complete_withdrawal_with_recovery')
+const publish = discriminator('global:publish_withdrawal_recovery')
+
+export function recoveryPiece(bytes, txid) {
+  const tag = bytes.subarray(0, 8)
+  const publication = tag.equals(publish)
+  if (!publication && !tag.equals(complete) && !tag.equals(oldComplete)) return
+  const reader = new Reader(bytes)
+  if (reader.string().toLowerCase() !== txid) return
+  const u32 = () => reader.take(4).readUInt32LE()
+  if (!publication) reader.take(u32()) // Skip the proof key without decoding or saving it.
+  if (tag.equals(complete) && reader.offset === bytes.length) return // Original two-string layout.
+  const digest = reader.take(32)
+  const total = u32()
+  const offset = u32()
+  const data = reader.take(u32())
+  check(
+    total <= 300_000 &&
+      data.length > 0 &&
+      data.length <= 3000 &&
+      offset + data.length <= total &&
+      reader.offset === bytes.length,
+  )
+  return { digest, total, offset, data, final: !publication && offset + data.length === total }
+}

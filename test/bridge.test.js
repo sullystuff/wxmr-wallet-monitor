@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { decodeEvent, decodeLogs, heartbeat, PROGRAM_ID } from '../bridge.js'
-import { activity, inclusion, needsLookup } from '../monitor.js'
+import { activity, needsLookup } from '../monitor.js'
+import { mainnetHeight, inclusions } from '../monero.js'
 
 const digest = (x) => createHash('sha256').update(x).digest()
 const tag = (x) => digest(x).subarray(0, 8)
@@ -67,19 +68,26 @@ test('a single request progresses through missing TXID, unknown inclusion, mempo
   assert.equal(row().txid, undefined)
   assert.equal(row().confirmations, undefined)
   state.transactions.b = { signature: 'b', slot: 2, events: [result] }
-  assert.equal(row().status, 'Confirming')
-  assert.equal(row().confirmations, 0)
+  assert.equal(row().status, 'Verifying')
+  assert.equal(row().confirmations, undefined)
   assert.equal(row().checked, undefined)
   assert.equal(row().signature, 'a')
   assert.equal(row().txid, id)
-  assert.throws(() => inclusion(id, { tx_hash: 'other', block_height: 1, current_height: 30 }))
-  state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 0, current_height: 30 })
+  const observe = (tx) => {
+    const checked = Math.floor(Date.now() / 1000)
+    state.proofs[id] = inclusions([id], [{ tx_hash: id, ...tx }], state.height, checked).get(id)
+  }
+  observe({ in_pool: true })
+  assert.equal(row().status, 'Confirming')
   assert.equal(row().confirmations, 0)
   assert.ok(row().checked)
   state.height = 31
   assert.equal(row().confirmations, 0)
   assert.equal(needsLookup(state.proofs[id], state.height), true)
-  state.proofs[id] = inclusion(id, { tx_hash: id, block_height: 30, current_height: 31 })
+  state.proofs[id].checked = 1
+  assert.equal(row().status, 'Verifying')
+  assert.equal(row().confirmations, undefined)
+  observe({ in_pool: false, block_height: 30 })
   assert.equal(row().confirmations, 1)
   assert.equal(row().status, 'Confirming')
   // A cached inclusion remains sufficient through the confirmation threshold.
@@ -90,11 +98,50 @@ test('a single request progresses through missing TXID, unknown inclusion, mempo
     assert.equal(row().confirmations, depth)
     assert.equal(row().status, depth >= 10 ? 'Confirmed' : 'Confirming')
   }
+  state.height = 29
+  assert.equal(row().confirmations, 1)
   state.transactions.b.events = [{ ...result, owner: 'other' }]
   assert.equal(row().txid, undefined)
   state.transactions.b.events = [{ ...event, type: 'refund' }]
   assert.equal(row().status, 'Reverted')
 })
+test('only a synchronized mainnet node supplies the shared height', () => {
+  const info = { mainnet: true, synchronized: true, height: 31 }
+  assert.equal(mainnetHeight(info), 31)
+  for (const invalid of [
+    { mainnet: false },
+    { synchronized: false },
+    { offline: true },
+    { busy_syncing: true },
+    { height: 0 },
+    { height: 1.5 },
+  ])
+    assert.throws(() => mainnetHeight({ ...info, ...invalid }))
+})
+
+test('batched payouts match only requested hashes, including out-of-order and partial results', () => {
+  const pool = 'cd'.repeat(32)
+  const missed = 'ef'.repeat(32)
+  const txs = [
+    { tx_hash: pool, in_pool: true, block_height: 18446744073709551615 },
+    { tx_hash: 'other', in_pool: false, block_height: 1 },
+    { tx_hash: id, in_pool: false, block_height: 21 },
+  ]
+  const proofs = inclusions([id, missed, pool], txs, 31, 100)
+  assert.equal(proofs.size, 2)
+  assert.deepEqual(proofs.get(id), { block: 21, height: 31, checked: 100 })
+  assert.deepEqual(proofs.get(pool), { block: 0, height: 31, checked: 100 })
+  assert.equal(proofs.has(missed), false)
+  for (const bad of [
+    { block_height: 0 },
+    { block_height: 31 },
+    { block_height: 1.5 },
+    { in_pool: undefined },
+    { double_spend_seen: true },
+  ])
+    assert.equal(inclusions([id], [{ ...txs[2], ...bad }], 31, 100).size, 0)
+})
+
 test('heartbeat verifies ownership, digest and generation, and exposes pending deposits without an XMR hash', async () => {
   const payload = gzipSync(
     JSON.stringify({

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
-import { snapshot, start } from './monitor.js'
+import { snapshot, start, signedXmr } from './monitor.js'
 
 const assets = new Map()
 for (const file of ['index.html', 'style.css', 'app.js', 'landscape.js', 'monero.svg']) {
@@ -64,7 +64,7 @@ function notify() {
     for (const res of listeners) res.write('data: update\n\n')
   }, 150)
 }
-createServer((req, res) => {
+createServer(async (req, res) => {
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
@@ -82,6 +82,17 @@ createServer((req, res) => {
   if (req.url === '/api/wallet') {
     res.setHeader('Content-Type', 'application/json')
     return res.end(JSON.stringify(snapshot()))
+  }
+  const signed = /^\/api\/signed-xmr\/([1-9A-HJ-NP-Za-km-z]{32,44})\/([a-f0-9]{64})$/.exec(req.url)
+  if (signed && req.method === 'GET') {
+    res.setHeader('Content-Type', 'application/json')
+    try {
+      const hex = await signedXmr(signed[1], signed[2])
+      return res.end(JSON.stringify({ hex }))
+    } catch {
+      res.writeHead(502)
+      return res.end('{}')
+    }
   }
   const asset = assets.get(req.url === '/' ? '/index.html' : req.url)
   if (!asset) {

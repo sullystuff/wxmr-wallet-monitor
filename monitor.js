@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
-import { setTimeout as sleep } from 'node:timers/promises'
-import { PROGRAM_ID, heartbeat, decodeLogs } from './bridge.js'
+import { daemon, mainnetHeight, inclusions } from './monero.js'
+import { PROGRAM_ID, heartbeat } from './bridge.js'
+import { discover, createIndexer } from './history.js'
+import { recover, recoveryCache } from './recovery.js'
 const endpoint = process.env.SOLANA_RPC_URL || 'https://solana-rpc.publicnode.com'
 const now = () => Math.floor(Date.now() / 1000)
 const cache = '.cache.json'
@@ -17,22 +19,31 @@ function save() {
   renameSync(cache + '.tmp', cache)
   changed()
 }
+let resumeAt = 0
+function rateLimit() {
+  return Object.assign(Error('Solana RPC rate limit'), { rateLimited: true })
+}
 async function rpc(method, params = []) {
+  if (Date.now() < resumeAt) throw rateLimit()
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(12000),
   })
+  if (res.status === 429) {
+    const delay = Number(res.headers.get('retry-after')) || 5
+    resumeAt = Date.now() + Math.min(120, Math.max(1, delay)) * 1000
+    await res.body?.cancel()
+    throw rateLimit()
+  }
   const json = await res.json()
+  if (json.error?.code === 429) {
+    resumeAt = Date.now() + 5000
+    throw rateLimit()
+  }
   if (!res.ok || json.error || json.result == null) throw Error(method)
   return json.result
-}
-async function explorer(path) {
-  const res = await fetch('https://xmrchain.net/api/' + path, { signal: AbortSignal.timeout(12000) })
-  const json = await res.json()
-  if (!res.ok || json.status !== 'success') throw Error('Explorer unavailable')
-  return json.data
 }
 // A mempool response (block zero) cannot become confirmed from height alone.
 function mined(proof) {
@@ -76,15 +87,15 @@ export function activity({ transactions, proofs, height, beat }) {
     }
     row.txid = done.txid
     const proof = proofs[row.txid]
-    if (!proof) {
-      // Start the counter on publication. Only explorer observations have a checked timestamp.
-      row.status = 'Confirming'
-      row.confirmations = 0
+    // Expire old mempool sightings if the node goes offline before mining.
+    const inPool = proof?.block === 0 && now() - proof.checked < 90
+    if (!inPool && (!proof || !mined(proof))) {
+      row.status = 'Verifying'
       continue
     }
     row.checked = proof.checked
     row.block = proof.block
-    row.confirmations = mined(proof) ? Math.max(0, (height ?? proof.height) - proof.block) : 0
+    row.confirmations = inPool ? 0 : Math.max(height ?? 0, proof.height) - proof.block
     row.status = row.confirmations >= 10 ? 'Confirmed' : 'Confirming'
   }
   for (const d of beat?.deposits ?? []) {
@@ -132,96 +143,51 @@ async function verify() {
     verified = true
   }
 }
+const cachedRecovery = recoveryCache('.cache-xmr')
+export async function signedXmr(pda, txid) {
+  const row = activity(state).find((r) => r.type === 'withdraw' && r.pda === pda && r.txid === txid)
+  if (!row) return null
+  return cachedRecovery(row, async () => {
+    await verify()
+    return recover(rpc, row, state.transactions[row.outcome].slot)
+  })
+}
 async function readBeat() {
   await verify()
   state.beat = await heartbeat(rpc, state.beat)
   state.heartbeatAt = now()
   save()
 }
-let head
-const retries = new Map()
+const indexBatch = createIndexer()
+let nextPoll = 0
+let more = false
 async function history() {
+  more = false
   await verify()
-  // Most polls only need the newest signature. Rescan the window on change.
-  const fetchSigs = (limit) =>
-    rpc('getSignaturesForAddress', [PROGRAM_ID, { commitment: 'finalized', limit }])
-  if (head && !state.queue && (await fetchSigs(1))[0]?.signature === head) {
+  if (state.scan || Date.now() >= nextPoll) {
+    const updated = await discover(state, rpc)
     state.solanaAt = now()
+    nextPoll = Date.now() + 3000
+    if (updated) save()
+  }
+  if (!state.queue) {
+    more = !!state.scan
     return
   }
-  const sigs = await fetchSigs(400)
-  if (
-    !sigs.length ||
-    !sigs.every(
-      (s) =>
-        s.confirmationStatus === 'finalized' &&
-        /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(s.signature) &&
-        Number.isSafeInteger(s.slot),
-    )
-  )
-    throw Error('History unavailable')
-  head = sigs[0].signature
-  const keep = new Set(sigs.map((s) => s.signature))
-  for (const key of Object.keys(state.transactions)) if (!keep.has(key)) delete state.transactions[key]
-  for (const key of retries.keys()) if (!keep.has(key)) retries.delete(key)
-  const queue = sigs.filter((s) => !s.err && !state.transactions[s.signature])
-  state.queue = queue.length
-  state.slot = sigs[0].slot
-  state.solanaAt = now()
-  let failures = 0
-  for (const s of queue.filter((s) => (retries.get(s.signature) ?? 0) <= now()).slice(0, 16)) {
-    try {
-      const tx = await rpc('getTransaction', [
-        s.signature,
-        { encoding: 'json', commitment: 'finalized', maxSupportedTransactionVersion: 1 },
-      ])
-      if (
-        tx.slot !== s.slot ||
-        tx.transaction.signatures[0] !== s.signature ||
-        tx.meta.err ||
-        !Number.isSafeInteger(tx.blockTime)
-      )
-        throw Error('Bad transaction')
-      const events = decodeLogs(tx.meta.logMessages)
-      state.transactions[s.signature] = { signature: s.signature, slot: s.slot, time: tx.blockTime, events }
-      retries.delete(s.signature)
-      state.queue--
-      if (events.length) save()
-    } catch {
-      retries.set(s.signature, now() + 60)
-      if (++failures >= 3) break
-    }
-    await sleep(340)
-  }
+  const batch = await indexBatch(state, rpc)
+  more = batch.more || !!state.scan
   save()
-  if (retries.size) throw Error('Missing transactions')
+  if (batch.failed) throw Error('Missing transactions')
 }
+let synced = false
 async function network() {
-  const info = await explorer('networkinfo')
-  if (
-    !Number.isSafeInteger(info.height) ||
-    info.height <= 0 ||
-    info.testnet ||
-    info.stagenet ||
-    !info.current
-  )
-    throw Error('Invalid explorer height')
-  state.height = info.height
+  synced = false
+  state.height = mainnetHeight(await daemon('get_info'))
   state.moneroAt = now()
+  synced = true
   save()
 }
 const failedLookups = new Map()
-export function inclusion(id, data) {
-  if (
-    data.tx_hash !== id ||
-    !Number.isSafeInteger(data.block_height) ||
-    data.block_height < 0 ||
-    !Number.isSafeInteger(data.current_height) ||
-    data.current_height < data.block_height
-  )
-    throw Error('Invalid explorer response')
-  return { block: data.block_height, height: data.current_height, checked: now() }
-}
 async function checkTransactions() {
   const ids = new Set(
     activity(state)
@@ -230,23 +196,25 @@ async function checkTransactions() {
   )
   for (const id of Object.keys(state.proofs)) if (!ids.has(id)) delete state.proofs[id]
   for (const id of failedLookups.keys()) if (!ids.has(id)) failedLookups.delete(id)
-  let count = 0
-  for (const id of ids) {
-    if (failedLookups.get(id) > now()) continue
-    if (!needsLookup(state.proofs[id], state.height)) continue
-    try {
-      const data = await explorer('transaction/' + id)
-      state.proofs[id] = inclusion(id, data)
-      failedLookups.delete(id)
-      if (!state.height || state.height < data.current_height) state.height = data.current_height
-      save()
-    } catch {
-      failedLookups.set(id, now() + 30)
-      delete state.proofs[id]
-      save()
+  // Require a fresh mainnet check in this process before querying payouts.
+  if (!synced || now() - state.moneroAt > 90) return
+  const batch = [...ids]
+    .filter((id) => (failedLookups.get(id) ?? 0) <= now() && needsLookup(state.proofs[id], state.height))
+    .slice(0, 32)
+  if (batch.length) {
+    const data = await daemon('get_transactions', { txs_hashes: batch, prune: true })
+    const found = inclusions(batch, data.txs ?? [], state.height, now())
+    for (const id of batch) {
+      const proof = found.get(id)
+      if (proof) {
+        state.proofs[id] = proof
+        failedLookups.delete(id)
+      } else {
+        failedLookups.set(id, now() + 30)
+        delete state.proofs[id]
+      }
     }
-    if (++count >= 8) break
-    await sleep(750)
+    save()
   }
   if (failedLookups.size) throw Error('Unverified payout')
 }
@@ -264,7 +232,7 @@ export function start(onUpdate) {
     setTimeout(() => loop(name, fn, interval), typeof interval === 'function' ? interval() : interval)
   }
   loop('Heartbeat', readBeat, 20000)
-  loop('Solana', history, () => (errors.has('Solana') ? 10000 : state.queue ? 1500 : 3000))
+  loop('Solana', history, () => Math.max(resumeAt - Date.now(), more ? 0 : 3000))
   loop('Monero', network, 30000)
   loop('Transaction lookup', checkTransactions, 8000)
 }
