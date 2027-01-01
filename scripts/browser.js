@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import fixture from '../test/fixtures/xmr-transaction.json' with { type: 'json' }
 const browser = await chromium.launch()
 const page = await browser.newPage()
@@ -53,7 +54,9 @@ try {
   snapshot.rows = [
     {
       ...withdrawal,
-      status: 'Unconfirmed',
+      skipProof: true,
+      outcome: undefined,
+      status: 'Pending',
       txid: undefined,
       checked: undefined,
       block: undefined,
@@ -63,6 +66,36 @@ try {
   await page.route('**/api/wallet', (route) => route.fulfill({ json: snapshot }))
   await page.reload()
   const status = page.locator('tbody .status')
+  await page.click('[data-tab=pending]')
+  await status.filter({ hasText: 'Private · Pending' }).waitFor()
+  await page.locator('tr.out td:last-child button').click()
+  assert.match(await page.locator('dialog').innerText(), /opted out of publishing/)
+  Object.assign(snapshot.rows[0], { status: 'Completed', outcome: '2'.repeat(88) })
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.getByText('No pending transfers').waitFor({ state: 'attached' })
+  assert.equal(await page.locator('#count').innerText(), '0')
+  assert.match(await page.locator('dialog').innerText(), /cannot verify Monero confirmations/)
+  assert.equal(await page.locator('dialog a[href*="moneroexplorer"], #view-signed').count(), 0)
+  assert.equal(await page.locator('dialog a[href$="' + snapshot.rows[0].outcome + '"]').count(), 1)
+  await page.click('#close')
+  await page.click('[data-tab=history]')
+  await page.fill('#search', 'private')
+  await status.filter({ hasText: 'Private · Completed' }).waitFor()
+  for (const width of [651, 320]) {
+    await page.setViewportSize({ width, height: 850 })
+    assert.ok(await page.locator('.panel').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  }
+  const csvDownload = page.waitForEvent('download')
+  await page.click('#export')
+  const csv = await readFile(await (await csvDownload).path(), 'utf8')
+  const [, privateRow] = csv.split('\r\n')
+  const columns = privateRow.split(',')
+  assert.equal(columns[3], 'Completed')
+  assert.equal(columns[4], '')
+  assert.equal(columns[6], '')
+  assert.equal(columns.at(-1), 'Private')
+  Object.assign(snapshot.rows[0], { skipProof: false, status: 'Unconfirmed', outcome: undefined })
+  await page.reload()
   await status.filter({ hasText: 'Unconfirmed' }).waitFor()
   await page.locator('tr.out td:last-child button').first().click()
   assert.equal(await page.locator('#view-signed').count(), 0)

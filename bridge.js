@@ -159,9 +159,14 @@ export function decodeEvent(bytes) {
   if (definition.type === 'complete') {
     data.amountAtomic = reader.u64()
     reader.string() // destination
-    data.txid = reader.string().toLowerCase()
-    check(/^[0-9a-f]{64}$/.test(data.txid))
-    reader.take(reader.take(4).readUInt32LE()) // skip transaction key, never persist it
+    const txid = reader.string().toLowerCase()
+    const keyLength = reader.take(4).readUInt32LE()
+    reader.take(keyLength) // skip transaction key, never persist it
+    if (!txid && !keyLength) data.skipProof = true
+    else {
+      check(/^[0-9a-f]{64}$/.test(txid))
+      data.txid = txid
+    }
   }
   if (definition.type === 'mint') {
     data.amountAtomic = reader.u64()
@@ -226,9 +231,16 @@ export function decodeLogs(logs) {
       if (end[2] === 'success') (stack.at(-1)?.events ?? events).push(...frame.events)
       continue
     }
-    if (line.startsWith('Program data: ') && stack.at(-1)?.program === PROGRAM_ID) {
+    const frame = stack.at(-1)
+    if (frame?.program !== PROGRAM_ID) continue
+    // Both requests emit the same event. Scope Anchor's instruction name to
+    // this invocation so wrapper calls and sibling requests stay independent.
+    if (line === 'Program log: Instruction: RequestPrivateWithdraw') frame.skipProof = true
+    if (line === 'Program log: Instruction: RequestWithdrawal') frame.skipProof = false
+    if (line.startsWith('Program data: ')) {
       const event = decodeEvent(Buffer.from(line.slice(14), 'base64'))
-      if (event) stack.at(-1).events.push({ index, ...event })
+      if (event?.type === 'withdraw' && frame.skipProof !== undefined) event.skipProof = frame.skipProof
+      if (event) frame.events.push({ index, ...event })
     }
   }
   if (stack.length) throw new Error('Incomplete transaction logs')

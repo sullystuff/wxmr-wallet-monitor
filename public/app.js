@@ -14,7 +14,8 @@ let data = { rows: [], errors: [] },
   active = null
 const save = () => localStorage.setItem('display', JSON.stringify(prefs))
 const now = () => Math.floor(Date.now() / 1000)
-const pending = (r) => !['Reverted', 'Confirmed', 'Minted'].includes(r.status)
+const pending = (r) => !['Reverted', 'Confirmed', 'Completed', 'Minted'].includes(r.status)
+const proofMode = (r) => (r.skipProof ? 'Private' : r.txid || r.skipProof === false ? 'Public' : '')
 const direction = (r) => (r.type === 'withdraw' ? 'Outgoing' : 'Incoming')
 const rowKey = (r) => r.id || r.signature + '-' + r.index
 const solTx = (id) => 'https://solscan.io/tx/' + id
@@ -89,12 +90,17 @@ function filtered() {
           r.pda,
           amount(r.amountAtomic),
           r.status,
+          proofMode(r),
           direction(r),
         ].some((v) => v?.toLowerCase().includes(q))),
   )
   return reverse ? list.reverse() : list
 }
 function status(r) {
+  if (r.skipProof) {
+    const style = r.status === 'Reverted' ? 'reverted' : pending(r) ? 'pending' : 'completed'
+    return `<span title="Private withdrawal · ${r.status} on Solana" class="status private ${style}">${icon('lock-keyhole')}Private · ${r.status}</span>`
+  }
   if (r.status === 'Reverted') return '<span class="status reverted">Reverted</span>'
   let text = r.status
   if (r.confirmations != null) {
@@ -211,6 +217,18 @@ function show(title, html) {
   }
   if (!dialog.open) dialog.showModal()
 }
+function transferNote(r) {
+  if (r.id)
+    return 'The heartbeat publishes a deposit ID, not the Monero hash. After the first reported confirmation, the count includes new Monero blocks since that snapshot. Only a Solana mint marks the deposit minted.'
+  if (r.type === 'mint') return 'Finalized deposit mint on Solana. The incoming Monero hash is private.'
+  if (r.status === 'Reverted') return 'The bridge reversed this request.'
+  if (r.skipProof)
+    return r.outcome
+      ? 'The bridge completed this withdrawal on Solana without publishing the Monero TXID or signed transaction. This viewer cannot verify Monero confirmations.'
+      : 'Waiting for the bridge to complete this withdrawal. The requester opted out of publishing the Monero TXID and signed transaction.'
+  if (!r.txid) return 'Waiting for the bridge to complete this withdrawal.'
+  return 'The amount is the net withdrawal request. The Monero node checks inclusion of the published hash. Ten confirmations mark a payout confirmed.'
+}
 function details(key) {
   const r = data.rows.find((item) => rowKey(item) === key)
   if (!r) {
@@ -226,6 +244,7 @@ function details(key) {
     direction(r) + ' transfer',
     field('Amount', amount(r.amountAtomic) + ' XMR') +
       field('Status', status(r)) +
+      (r.skipProof ? field('Withdrawal proof', 'Opted out') : '') +
       field(r.id ? 'Observed in heartbeat' : 'Solana event', fullDate(r.time)) +
       (r.confirmations != null ? field('Monero confirmations', num(r.confirmations)) : '') +
       (r.id ? field('Reported by heartbeat', num(r.reportedConfirmations)) : '') +
@@ -252,15 +271,7 @@ function details(key) {
       field('Bridge record', idLink(r.pda, solAddr(r.pda))) +
       field('Solana account', idLink(r.owner, solAddr(r.owner))) +
       '<p>' +
-      (r.id
-        ? 'The heartbeat publishes a deposit ID, not the Monero hash. After the first reported confirmation, the count includes new Monero blocks since that snapshot. Only a Solana mint marks the deposit minted.'
-        : !out
-          ? 'Finalized deposit mint on Solana. The incoming Monero hash is private.'
-          : r.status === 'Reverted'
-            ? 'The bridge reversed this request.'
-            : !r.txid
-              ? 'Waiting for the bridge to publish the Monero TXID.'
-              : 'The amount is the net withdrawal request. The Monero node checks inclusion of the published hash. Ten confirmations mark a payout confirmed.') +
+      transferNote(r) +
       '</p>',
   )
   if ($('#view-signed')) $('#view-signed').onclick = () => viewSigned(r)
@@ -405,7 +416,7 @@ document.addEventListener('click', async (e) => {
 })
 $('#export').onclick = () => {
   const csv = [
-    'UTC,Type,XMR,Status,Confirmations,Solana wallet,Monero TXID,Solana signature,Deposit ID,Outcome signature',
+    'UTC,Type,XMR,Status,Confirmations,Solana wallet,Monero TXID,Solana signature,Deposit ID,Outcome signature,Withdrawal proof',
     ...filtered().map((r) =>
       [
         new Date(r.time * 1000).toISOString(),
@@ -418,6 +429,7 @@ $('#export').onclick = () => {
         r.signature,
         r.id,
         r.outcome,
+        proofMode(r),
       ].join(','),
     ),
   ].join('\r\n')

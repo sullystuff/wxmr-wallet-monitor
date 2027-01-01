@@ -75,6 +75,34 @@ function encoded(slot, data = piece(), version = 1) {
 function entry(slot) {
   return { signature: signature(slot), confirmationStatus: 'finalized', err: null, slot }
 }
+test('a private completion clears the pending indexing queue without storing a TXID', async () => {
+  const state = { transactions: {} }
+  await discover(state, async () => [entry(5)])
+  const tx = encoded(5, Buffer.concat([sha('global:complete_withdrawal').subarray(0, 8), Buffer.alloc(52)]))
+  const event = Buffer.concat([
+    sha('event:WithdrawCompletedEvent').subarray(0, 8),
+    bs58.decode(row.pda),
+    bs58.decode(payer),
+    u32(123),
+    u32(0),
+    str('4'.repeat(95)),
+    str(''),
+    str(''),
+  ])
+  tx.meta.logMessages = [
+    'Program ' + PROGRAM_ID + ' invoke [1]',
+    'Program log: Instruction: CompleteWithdrawal',
+    'Program data: ' + event.toString('base64'),
+    'Program ' + PROGRAM_ID + ' success',
+  ]
+  const index = createIndexer()
+  assert.deepEqual(await index(state, async () => tx), { failed: false, more: false })
+  assert.deepEqual(state.pending, {})
+  assert.equal(state.queue, 0)
+  const [done] = state.transactions[row.outcome].events
+  assert.equal(done.skipProof, true)
+  assert.equal(done.txid, undefined)
+})
 test('recovers verified hex from a v1 completion and reuses it after restarting offline', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'wxmr-test-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

@@ -30,14 +30,16 @@ const request = Buffer.concat([
   Buffer.of(1),
   u64(5),
 ])
-const completion = Buffer.concat([
-  tag('event:WithdrawCompletedEvent'),
-  addresses,
-  u64(123),
-  str('4'.repeat(95)),
-  str(id),
-  str('skip-this-field'),
-])
+const completed = (txid, key) =>
+  Buffer.concat([
+    tag('event:WithdrawCompletedEvent'),
+    addresses,
+    u64(123),
+    str('4'.repeat(95)),
+    str(txid),
+    str(key),
+  ])
+const completion = completed(id, 'skip-this-field')
 const event = decodeEvent(request)
 const result = decodeEvent(completion)
 test('decode only successful bridge invocations, discard the transaction key', () => {
@@ -56,6 +58,63 @@ test('decode only successful bridge invocations, discard the transaction key', (
   assert.deepEqual(decodeLogs([...logs.slice(0, -1), 'Program Other failed: error']), [])
   assert.throws(() => decodeLogs(logs.slice(0, -1)))
   assert.throws(() => decodeEvent(completion.subarray(0, -1)))
+})
+test('only two empty proof fields identify a private completion', () => {
+  const done = decodeEvent(completed('', ''))
+  assert.equal(done.skipProof, true)
+  assert.ok(!('txid' in done))
+  assert.equal(decodeEvent(completed(id, '')).txid, id)
+  assert.throws(() => decodeEvent(completed('', 'unexpected-key')))
+  assert.throws(() => decodeEvent(completed('private', '')))
+  assert.throws(() => decodeEvent(completed('', '').subarray(0, -1)))
+  assert.throws(() => decodeEvent(Buffer.concat([completed('', ''), Buffer.of(0)])))
+})
+test('private request detection is local to successful bridge frames, including wrapper calls', () => {
+  const marker = 'Program log: Instruction: RequestPrivateWithdraw'
+  const log = 'Program data: ' + request.toString('base64')
+  const events = decodeLogs([
+    'Program Wrapper invoke [1]',
+    marker,
+    'Program ' + PROGRAM_ID + ' invoke [2]',
+    log,
+    'Program ' + PROGRAM_ID + ' success',
+    'Program ' + PROGRAM_ID + ' invoke [2]',
+    marker,
+    log,
+    'Program ' + PROGRAM_ID + ' success',
+    'Program Wrapper success',
+    'Program ' + PROGRAM_ID + ' invoke [1]',
+    'Program log: Instruction: RequestWithdrawal',
+    log,
+    'Program ' + PROGRAM_ID + ' success',
+    'Program ' + PROGRAM_ID + ' invoke [1]',
+    marker,
+    log,
+    'Program ' + PROGRAM_ID + ' failed: error',
+  ])
+  assert.deepEqual(
+    events.map((e) => e.skipProof),
+    [undefined, true, false],
+  )
+})
+test('private payouts finish on Solana without lookup, even with a cached legacy request', () => {
+  const state = { transactions: { a: { signature: 'a', slot: 1, events: [{ ...event, skipProof: true }] } } }
+  const row = () => activity(state)[0]
+  assert.equal(row().status, 'Pending')
+  state.transactions.b = { signature: 'b', slot: 2, events: [result] }
+  assert.equal(row().status, 'Pending')
+  assert.equal(row().txid, undefined)
+  state.transactions.b.events = [{ ...event, type: 'refund' }]
+  assert.equal(row().status, 'Reverted')
+  state.transactions.b.events = [decodeEvent(completed('', ''))]
+  for (const request of [{ ...event, skipProof: true }, event]) {
+    state.transactions.a.events = [request]
+    const [done] = activity(JSON.parse(JSON.stringify(state)))
+    assert.equal(done.status, 'Completed')
+    assert.equal(done.skipProof, true)
+    assert.equal(done.outcome, 'b')
+    for (const key of ['txid', 'checked', 'block', 'confirmations']) assert.ok(!(key in done))
+  }
 })
 test('a single request progresses through missing TXID, unknown inclusion, mempool, mined and confirmed', () => {
   const state = { transactions: { a: { signature: 'a', slot: 1, events: [event] } }, proofs: {}, height: 30 }

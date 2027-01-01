@@ -77,12 +77,21 @@ export function activity({ transactions, proofs, height, beat }) {
       continue
     }
     const done = outcomes.get(row.pda)
-    row.status = 'Unconfirmed'
+    row.status = row.skipProof ? 'Pending' : 'Unconfirmed'
     if (!done || done.owner !== row.owner || done.amountAtomic !== row.amountAtomic || done.slot < row.slot)
       continue
+    // Never attach a public payout to an opted-out request.
+    if (row.skipProof && done.type === 'complete' && !done.skipProof) continue
     row.outcome = done.signature
     if (done.type === 'refund') {
       row.status = 'Reverted'
+      continue
+    }
+    // Older cached requests lack the preference. The empty completion is
+    // sufficient to identify them without reindexing the request.
+    if (done.skipProof) {
+      row.skipProof = true
+      row.status = 'Completed'
       continue
     }
     row.txid = done.txid
@@ -145,7 +154,9 @@ async function verify() {
 }
 const cachedRecovery = recoveryCache('.cache-xmr')
 export async function signedXmr(pda, txid) {
-  const row = activity(state).find((r) => r.type === 'withdraw' && r.pda === pda && r.txid === txid)
+  const row = activity(state).find(
+    (r) => r.type === 'withdraw' && !r.skipProof && r.pda === pda && r.txid === txid,
+  )
   if (!row) return null
   return cachedRecovery(row, async () => {
     await verify()

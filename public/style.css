@@ -493,6 +493,14 @@ footer .icon {
 #warning {
   color: var(--gold);
 }
+.private.completed {
+  color: var(--text);
+}
+@media (min-width: 651px) and (max-width: 820px) {
+  td .status.private {
+    white-space: normal;
+  }
+}
 .reverted {
   color: var(--muted);
   text-decoration: line-through;
